@@ -1,0 +1,51 @@
+# Packaging for macOS (.dmg), Windows (.exe installer) and Linux (.deb, .rpm, .AppImage).
+# Builds are intentionally NOT code-signed with a developer identity (see scripts/adhoc-sign.cjs).
+# Releases are built by .github/workflows/release.yml when a version tag (v1.2.3) is pushed.
+appId: com.ashborn.kop
+productName: KOP Daily Rewards
+copyright: Copyright © 2026 Ashborn
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/src/**/*
+  - dist/electron/**/*
+  - electron/preload.cjs
+  - public/**/*
+  - assets/**/*
+  - package.json
+  # The desktop app uses Electron's own Chromium; Playwright is only for the CLI/server.
+  - "!node_modules/playwright/**"
+  - "!node_modules/playwright-core/**"
+
+artifactName: "KOP-Daily-Rewards-${version}-${os}-${arch}.${ext}"
+
+afterPack: scripts/adhoc-sign.cjs
+
+mac:
+  category: public.app-category.utilities
+  target: [dmg]
+  identity: null # no Developer ID signing (would reveal the developer's legal name)
+  hardenedRuntime: false
+
+win:
+  target: [nsis]
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  target: [AppImage, deb, rpm]
+  category: Utility
+  maintainer: Ashborn
+  synopsis: Claims your daily Rise of Castles store rewards
+
+publish:
+  provider: github
+  owner: samvu-beerus
+  repo: roc-kpay
+  releaseType: draft # review the release on GitHub, then click "Publish"

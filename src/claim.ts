@@ -1,10 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { chromium, type Browser } from 'playwright';
-import { visitStorePage } from './browse.js';
 import { CalendarDay, KopClient, TaskStatus, type PointsTask } from './kop.js';
 
-/** One entry of login.json: { "id": "RX6BBA53", "pswd": "...", "label"?: "...", "enabled"?: false } */
+/** One account: { "id": "AB12CD34", "pswd": "...", "label"?: "...", "enabled"?: false } */
 export interface Account {
   id: string;
   pswd: string;
@@ -35,6 +33,16 @@ export interface AccountResult {
   error?: string;
 }
 
+/**
+ * Opens a store page while logged in, for the "Browse" points task. Implemented with Playwright
+ * for the CLI/server and with a hidden Electron window in the desktop app.
+ */
+export interface StoreVisitor {
+  visit(bearer: string, path: string, seconds: number): Promise<void>;
+  close(): Promise<void>;
+}
+export type VisitorFactory = () => Promise<StoreVisitor>;
+
 const DEFAULT_COUNTRY = process.env.DEFAULT_COUNTRY ?? 'IN';
 const BROWSE_SECONDS = Number(process.env.BROWSE_SECONDS ?? 8);
 
@@ -60,7 +68,7 @@ export async function loadAccounts(file: string): Promise<Account[]> {
 
 const findTask = (tasks: PointsTask[], type: string) => tasks.find((t) => t.task_type === type);
 
-async function claimAccount(account: Account, browser: Browser): Promise<AccountResult> {
+async function claimAccount(account: Account, getVisitor: () => Promise<StoreVisitor>): Promise<AccountResult> {
   const result: AccountResult = { id: account.id, ok: false, at: '', claimedTasks: [] };
   try {
     const client = new KopClient(account.id);
@@ -77,7 +85,7 @@ async function claimAccount(account: Account, browser: Browser): Promise<Account
 
     let tasks = await client.taskList();
     if (findTask(tasks, 'Browse')?.status === TaskStatus.NotDone) {
-      await visitStorePage(browser, client.bearer, '/en', BROWSE_SECONDS);
+      await (await getVisitor()).visit(client.bearer, '/en', BROWSE_SECONDS);
       tasks = await client.taskList();
       result.browse =
         findTask(tasks, 'Browse')?.status === TaskStatus.NotDone ? 'visited-but-not-completed' : 'visited';
@@ -116,23 +124,28 @@ async function claimAccount(account: Account, browser: Browser): Promise<Account
   return result;
 }
 
-/** Claims all rewards for each account, one after another. */
+/**
+ * Claims all rewards for each account, one after another. The browser used for the Browse task is
+ * only started if some account actually needs it.
+ */
 export async function claimAll(
   accounts: Account[],
+  createVisitor: VisitorFactory,
   onResult?: (r: AccountResult) => void | Promise<void>,
 ): Promise<AccountResult[]> {
   const results: AccountResult[] = [];
-  const browser = await chromium.launch();
+  let visitor: Promise<StoreVisitor> | undefined;
+  const getVisitor = () => (visitor ??= createVisitor());
   try {
     for (const [i, account] of accounts.entries()) {
       // Small random gap between accounts so requests don't arrive in a burst.
       if (i > 0) await sleep(3_000 + Math.random() * 7_000);
-      const r = await claimAccount(account, browser);
+      const r = await claimAccount(account, getVisitor);
       results.push(r);
       await onResult?.(r);
     }
   } finally {
-    await browser.close();
+    if (visitor) await (await visitor).close().catch(() => {});
   }
   return results;
 }
@@ -147,8 +160,4 @@ export function formatResult(r: AccountResult): string {
       : '';
   const day = r.calendarDay ? ` (day ${r.calendarDay.claimed}/${r.calendarDay.total})` : '';
   return `${r.id} ✓ calendar: ${r.calendar}${day} | points: ${tasks} | browse: ${r.browse} | balance: ${r.balance}${pending}`;
-}
-
-export function log(message: string): void {
-  console.log(`[${new Date().toISOString()}] ${message}`);
 }
