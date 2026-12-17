@@ -38,6 +38,10 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
 
+rpm:
+  # Newer rpmbuild (e.g. Ubuntu 24.04 runners) fails on the build-id links of Electron's binaries.
+  fpm: ["--rpm-rpmbuild-define=_build_id_links none"]
+
 linux:
   target: [AppImage, deb, rpm]
   category: Utility
