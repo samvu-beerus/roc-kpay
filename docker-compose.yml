@@ -4,9 +4,9 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      # The dashboard has no login: never expose this port publicly (no public proxy/domain).
       HOST: "0.0.0.0"
       PORT: "7900"
-      API_KEY: "${API_KEY:?set API_KEY in .env}"
       # 00:45 every day in UTC-2: after the calendar reward opens (it opens ~15–40 min after the
       # 00:00 UTC-2 points reset). Accounts still pending are retried every RETRY_MINUTES.
       CRON_SCHEDULE: "45 0 * * *"

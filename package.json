@@ -1,22 +1,40 @@
 {
-  "name": "koppay-daily-rewards",
-  "version": "1.0.0",
+  "name": "kop-daily-rewards",
+  "productName": "KOP Daily Rewards",
+  "version": "0.1.0",
   "private": true,
-  "description": "Claims the daily Rise of Castles web-store rewards (7-day calendar + points tasks) for a list of accounts.",
+  "description": "Claims the daily Rise of Castles web-store rewards (7-day calendar + points tasks) for your accounts.",
+  "author": "Ashborn",
+  "license": "MIT",
+  "homepage": "https://github.com/samvu-beerus/roc-kpay",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/samvu-beerus/roc-kpay.git"
+  },
   "type": "module",
+  "main": "dist/electron/main.js",
   "scripts": {
     "build": "tsc",
-    "start": "node dist/server.js",
+    "app": "tsc && electron .",
+    "icons": "python3 -I scripts/make-icons.py",
+    "dist": "tsc && electron-builder",
+    "dist:mac": "tsc && electron-builder --mac",
+    "dist:win": "tsc && electron-builder --win",
+    "dist:linux": "tsc && electron-builder --linux",
+    "start": "node dist/src/server.js",
     "dev": "tsx src/server.ts",
     "test": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "croner": "9.0.0",
+    "electron-updater": "6.3.9",
     "playwright": "1.49.1"
   },
   "devDependencies": {
     "@types/node": "22.10.2",
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8",
     "tsx": "4.19.2",
     "typescript": "5.7.2"
   }

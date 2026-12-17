@@ -6,7 +6,7 @@ const SITE_ID = 29;
 const PROJECT_ID = 17;
 const MERCHANT_ID = 8;
 
-const USER_AGENT =
+export const USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 // Response `code` values observed from the API.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Daily Rewards</title>
+<title>KOP Daily Rewards</title>
 <style>
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --text: #1d1c1a; --muted: #6d6a64; --line: #e4e1da;
@@ -59,7 +59,7 @@
   .detail.err { color: var(--err); }
   .actions { display: flex; gap: 6px; justify-content: flex-end; }
   .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
-  .switch { position: relative; width: 36px; height: 20px; display: inline-block; }
+  .switch { position: relative; width: 36px; height: 20px; display: inline-block; flex-shrink: 0; }
   .switch input { opacity: 0; width: 0; height: 0; }
   .switch span { position: absolute; inset: 0; background: var(--line); border-radius: 999px; cursor: pointer; transition: .15s; }
   .switch span::after { content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px; background: #fff; border-radius: 50%; transition: .15s; }
@@ -97,10 +97,12 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Daily Rewards</h1>
+      <h1>KOP Daily Rewards</h1>
       <div class="sub">Rise of Castles web store · calendar + points auto-claim</div>
     </div>
     <div class="spacer"></div>
+    <button id="settings-btn" hidden>Settings</button>
+    <button id="import-btn" hidden>Import…</button>
     <button id="add-btn">+ Add account</button>
     <button id="claim-all-btn" class="primary">Claim all now</button>
   </header>
@@ -141,7 +143,7 @@
   <form method="dialog" id="account-form">
     <h3 id="account-title">Add account</h3>
     <label class="field">Player ID
-      <input type="text" name="id" required autocomplete="off" spellcheck="false" placeholder="e.g. RX6BBA53" pattern="[A-Za-z0-9]{4,24}">
+      <input type="text" name="id" required autocomplete="off" spellcheck="false" placeholder="e.g. AB12CD34" pattern="[A-Za-z0-9]{4,24}">
     </label>
     <label class="field">Store password
       <input type="password" name="pswd" autocomplete="new-password">
@@ -169,12 +171,24 @@
   </form>
 </dialog>
 
-<dialog id="key-dialog">
-  <form method="dialog" id="key-form">
-    <h3>API key required</h3>
-    <div class="sub">This server is protected with an API key (the <code>API_KEY</code> setting).</div>
-    <label class="field">API key <input type="password" name="key" required autocomplete="off"></label>
-    <div class="form-actions"><button type="submit" class="primary">Unlock</button></div>
+<dialog id="settings-dialog">
+  <form method="dialog" id="settings-form">
+    <h3>Settings</h3>
+    <label class="field">Claim every day at
+      <input type="time" name="time" required>
+    </label>
+    <div class="sub" id="settings-time-hint"></div>
+    <label class="row"><span class="switch"><input type="checkbox" name="openAtLogin"><span></span></span> Start automatically when I log in</label>
+    <label class="row"><span class="switch"><input type="checkbox" name="runInBackground"><span></span></span> Keep running in the background when the window is closed</label>
+    <label class="row"><span class="switch"><input type="checkbox" name="notifications"><span></span></span> Notify me after scheduled claims</label>
+    <div class="sub" id="settings-login-note" hidden>“Start automatically” takes effect in the installed app, not while running from source.</div>
+    <div class="form-error" id="settings-error"></div>
+    <div class="form-actions">
+      <button type="button" id="open-data-btn" style="margin-right:auto">Open data folder</button>
+      <button type="button" data-close>Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+    <div class="sub" id="settings-version" style="text-align:right"></div>
   </form>
 </dialog>
 
@@ -185,14 +199,18 @@ const $ = (sel) => document.querySelector(sel);
 const state = { accounts: [], status: null, runs: [], editing: null, deleting: null };
 
 // ---------- API ----------
-function apiKey() { try { return localStorage.getItem('apiKey') || ''; } catch { return ''; } }
+const desktop = !!window.kop?.desktop;
 async function api(method, path, body) {
+  if (desktop) {
+    const res = await window.kop.request(method, path, body);
+    if (res.status >= 400) throw new Error(res.body?.error || `Error ${res.status}`);
+    return res.body;
+  }
   const res = await fetch(path, {
     method,
-    headers: { 'content-type': 'application/json', 'x-api-key': apiKey() },
+    headers: { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 401) { openKeyDialog(); throw new Error('API key required'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
@@ -287,10 +305,12 @@ function renderStatus() {
   }
   if (s?.cron?.nextRun) {
     $('#st-next').textContent = fmtTime(s.cron.nextRun);
-    $('#st-next-hint').textContent = `cron "${s.cron.schedule}" · ${s.cron.timezone === 'Etc/GMT+2' ? 'UTC-2' : s.cron.timezone}`;
+    $('#st-next-hint').textContent = s.cron.timezone === 'local'
+      ? 'daily, your local time'
+      : `cron "${s.cron.schedule}" · ${s.cron.timezone === 'Etc/GMT+2' ? 'UTC-2' : s.cron.timezone}`;
   } else {
     $('#st-next').textContent = 'Off';
-    $('#st-next-hint').textContent = 'CRON_SCHEDULE=off';
+    $('#st-next-hint').textContent = 'schedule is off';
   }
 }
 
@@ -325,7 +345,7 @@ async function refresh() {
     }
     pollTimer = setTimeout(refresh, status.running ? 2000 : 30000);
   } catch (err) {
-    if (err.message !== 'API key required') toast(err.message);
+    toast(err.message);
     pollTimer = setTimeout(refresh, 10000);
   }
 }
@@ -379,16 +399,67 @@ $('#delete-form').addEventListener('submit', async (e) => {
   } catch (err) { toast(err.message); }
 });
 
-function openKeyDialog() {
-  const d = $('#key-dialog');
-  if (!d.open) { $('#key-form').reset(); d.showModal(); }
+// ---------- settings (desktop app) ----------
+const hhmm = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+async function openSettings() {
+  const f = $('#settings-form');
+  try {
+    const st = await api('GET', '/api/settings');
+    f.time.value = st.time;
+    f.openAtLogin.checked = st.openAtLogin;
+    f.runInBackground.checked = st.runInBackground;
+    f.notifications.checked = st.notifications;
+    // The store's calendar opens ~00:15–00:40 UTC-2 (02:15–02:40 UTC); show that in local time.
+    const open = new Date(); open.setUTCHours(2, 15, 0, 0);
+    const late = new Date(); late.setUTCHours(2, 40, 0, 0);
+    $('#settings-time-hint').textContent =
+      `Your time zone: ${st.timezone}. Daily rewards open around ${hhmm(open)}–${hhmm(late)} your time, so pick a time after that. Anything not ready yet is retried automatically.`;
+    $('#settings-login-note').hidden = st.loginItemSupported;
+    const v = $('#settings-version');
+    v.textContent = `Version ${st.version}`;
+    if (st.update) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'small primary'; b.style.marginLeft = '8px';
+      b.textContent = st.update.ready ? `Restart to update to v${st.update.version}` : `Download v${st.update.version}`;
+      b.addEventListener('click', () => window.kop.installUpdate());
+      v.append(b);
+    }
+    $('#settings-error').textContent = '';
+    $('#settings-dialog').showModal();
+  } catch (err) { toast(err.message); }
 }
-$('#key-form').addEventListener('submit', (e) => {
+$('#settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  try { localStorage.setItem('apiKey', e.target.key.value); } catch {}
-  $('#key-dialog').close();
-  refresh();
+  const f = e.target;
+  try {
+    await api('PUT', '/api/settings', {
+      time: f.time.value,
+      openAtLogin: f.openAtLogin.checked,
+      runInBackground: f.runInBackground.checked,
+      notifications: f.notifications.checked,
+    });
+    $('#settings-dialog').close();
+    toast(`Saved. Claims run daily at ${f.time.value}`);
+    refresh();
+  } catch (err) { $('#settings-error').textContent = err.message; }
 });
+$('#open-data-btn').addEventListener('click', () => window.kop?.openDataFolder());
+
+async function importAccounts() {
+  const res = await window.kop.importAccounts();
+  if (res?.canceled) return;
+  if (res?.error) return toast(`Import failed: ${res.error}`);
+  toast(`Imported ${res.added} account(s)${res.skipped ? `, skipped ${res.skipped} already added` : ''}`);
+  refresh();
+}
+
+if (desktop) {
+  $('#settings-btn').hidden = false;
+  $('#import-btn').hidden = false;
+  $('#settings-btn').addEventListener('click', openSettings);
+  $('#import-btn').addEventListener('click', importAccounts);
+  window.kop.onChanged(() => refresh());
+}
 
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 
@@ -404,7 +475,7 @@ $('#accounts').addEventListener('click', async (e) => {
   if (btn.dataset.action === 'edit') openAccountDialog(account);
   if (btn.dataset.action === 'delete') {
     state.deleting = account.id;
-    $('#delete-text').innerHTML = `This removes <strong class="id">${esc(account.id)}</strong> and its saved password from login.json.`;
+    $('#delete-text').innerHTML = `This removes <strong class="id">${esc(account.id)}</strong> and its saved password.`;
     $('#delete-dialog').showModal();
   }
 });
