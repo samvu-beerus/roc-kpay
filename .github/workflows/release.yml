@@ -21,7 +21,7 @@ jobs:
             target: --mac --arm64 --x64
           - os: windows-latest
             target: --win --x64
-          - os: ubuntu-latest
+          - os: ubuntu-22.04 # rpm builds verified here; see rpm.fpm in electron-builder.yml for newer images
             target: --linux --x64
     runs-on: ${{ matrix.os }}
     steps:
