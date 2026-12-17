@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14 # Apple Silicon runner; also cross-builds Intel
+          - os: macos-latest # Apple Silicon runner (always a supported image); also cross-builds Intel
             target: --mac --arm64 --x64
           - os: windows-latest
             target: --win --x64
-          - os: ubuntu-22.04
+          - os: ubuntu-latest
             target: --linux --x64
     runs-on: ${{ matrix.os }}
     steps:
